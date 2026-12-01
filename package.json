@@ -5,7 +5,7 @@
   "main": "src/index.js",
   "type": "module",
   "private": true,
-  "author": "Tomoya Tachibana",
+  "author": "NTT Data Payment Services",
   "license": "MIT",
   "repository": {
     "type": "git",

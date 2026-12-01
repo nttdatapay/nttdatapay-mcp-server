@@ -6,11 +6,28 @@ A Model Context Protocol (MCP) server that provides comprehensive NDPSI payment 
 
 This MCP server serves as a knowledge base for payment system implementation, providing structured access to:
 
-- **Payment API Specifications** - Complete endpoint documentation and schemas
+- **Payment API Specifications** - Complete endpoint documentation and schemas for the OTS v2 gateway operations
 - **Encryption Standards** - Security requirements and implementation guidelines  
 - **Processing Flows** - Step-by-step payment transaction workflows
 - **Error Handling** - Comprehensive error codes and troubleshooting guides
 - **Signature Implementation** - Request signing and validation procedures
+
+### APIs Covered (OTS v2)
+
+The API specification documents the OAuth prerequisite plus the four gateway operations currently
+defined for this integration — all sharing the same OAuth access-token step and AES-256-GCM
+encryption scheme:
+
+| # | Operation | Purpose |
+|---|-----------|---------|
+| 0 | OAuth Access Token | Obtain a bearer token used to authorize all subsequent calls |
+| 1 | Order/Transaction API | Create a payment order and obtain an `atomTokenId` for checkout |
+| 2 | Transaction Status API | Look up the current status of a previously created transaction |
+| 3 | Refund Initiate API | Initiate a full or partial refund against a completed transaction |
+| 4 | Refund Status API | Look up the status of a previously initiated refund |
+
+A **Gateway Return Callback** (the gateway posting back to the merchant's return URL) is also
+documented as part of the Order/Transaction flow rather than as a separate API.
 
 ## Use Cases
 

@@ -5,7 +5,7 @@
     "version": "1.0.0", 
     "description": "NDPSI knowledge base integration for AI agents",
     "author": {
-      "name": "Tomoya Tachibana"
+      "name": "NTT Data Payment Services"
     },
     "server": {
       "type": "node",
