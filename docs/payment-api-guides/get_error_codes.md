@@ -1,247 +1,123 @@
-# Atom Payment Gateway Error Code Dictionary【公式版】
+# Transaction API Error Reference
 
-## 📋 **Success Code**
+> This lists the error conditions and response shapes a kit implementing the Transaction API
+> (order creation + return callback, Transaction Status, Refund Initiate, Refund Status) must
+> handle. It defines no status-code dictionary beyond the success literal and the one observed
+> failure code below — the gateway's own error fields are passed through, not reinterpreted.
 
-| Code | Message | Description |
-|------|---------|-------------|
-| `OTS0000` | SUCCESS | TRANSACTION SUCCESSFUL / ATOM TOKEN ID HAS BEEN GENERATED |
+## ✅ **Success check**
 
----
+- **Order creation**: success if the parsed response contains `orderId` or `atomTokenId`, **or**
+  `responseDetails?.txnStatusCode === 'OTS0000'`.
+- **Return callback**: success if the extracted status code (case-insensitive) includes
+  `"OTS0000"`, **or** the extracted result message (case-insensitive) includes `"SUCCESS"`.
+- **Transaction Status**: success if `responseDetails?.statusCode === 'OTS0000'` on the (first)
+  element of the response's `payInstrument` array.
+- **Refund Initiate** / **Refund Status**: success if `responseDetails?.statusCode === 'OTS0000'`
+  on the response's `payInstrument` object.
 
-## 🔑 **Token Generation Errors (AUTH API)**
+No other success status code should be hardcoded or special-cased by the kit.
 
-| Code | Message | Description |
-|------|---------|-------------|
-| `OTS0000` | SUCCESS | ATOM TOKEN ID HAS BEEN GENERATED |
-| `OTS0451` | FAILED | INVALID MERCHANT INFORMATION |
-| `OTS0600` | FAILED | AUTH SERVICE FAILED |
-| `OTS0600` | FAILED | VALIDATION FAILED |
-| `OTS0600` | FAILED | TOKEN GENERATION FAILED |
+## ❌ **Observed failure status code**
 
----
+| Code | Message | Description | Cause |
+|---|---|---|---|
+| `OTS0951` | `FAILED` | `Please Check The Request` | Generic gateway rejection observed when a request was sent with a malformed payload or to the wrong endpoint for the operation (e.g. a Refund Status lookup sent to `{STATUS_URL}` instead of `{REFUND_URL}`) — treat as a non-recoverable failure for that call, not a retryable error. |
 
-## 💳 **Payment Processing Errors (JavaScript CDN)**
-
-| Code | Message | Description |
-|------|---------|-------------|
-| `OTS0000` | SUCCESS | TRANSACTION SUCCESSFUL |
-| `OTS0601` | FAILED | IN STAGE TWO TRANSACTION, ATOM TXN ID SHOULD NOT BE NULL |
-| `OTS0602` | FAILED | INCORRECT SURCHARGE AMOUNT |
-| `OTS0603` | FAILED | SUBCHANNEL CAN NOT BE EMPTY |
-| `OTS0604` | FAILED | IF SUBCHANNEL IS NB THEN BANK ID SHOULD NOT BE EMPTY |
-| `OTS0605` | FAILED | IF SUBCHANNEL IS CC or DC THEN CARD DATA SHOULD NOT BE EMPTY |
-| `OTS0606` | FAILED | IF SUBCHANNEL IS UP THEN VPA SHOULD NOT BE EMPTY |
-| `OTS0607` | FAILED | IF SUBCHANNEL IS EM THEN EMI DETAILS SHOULD NOT BE EMPTY |
-| `OTS0608` | FAILED | IN STAGE TWO TRANSACTION, SUBCHANNEL CAN NOT BE EMPTY |
-| `OTS0609` | FAILED | CARD DETAILS ARE MISSING |
-| `OTS0610` | FAILED | INVALID EMI TENURE |
-| `OTS0611` | FAILED | INVALID EMI BANK NAME |
-| `OTS0612` | FAILED | SUMMATION OF AMOUNT & SURCHARGE AMOUNT SHOULD BE EQUAL TO TOTAL AMOUNT |
-| `OTS0613` | FAILED | RESPONSE IS ALREADY AVAILABLE IN DB FOR ATOM TXN ID |
-| `OTS0614` | FAILED | ATOM's AMOUNT MISMATCHED WITH BANK's AMOUNT |
-| `OTS0615` | FAILED | ANY OF THE MANDATORY PARAMETER MUST BE MISSING |
-| `OTS0616` | FAILED | INSUFFICIENT MERCHANT INFORMATION |
-| `OTS0617` | FAILED | IN STAGE TWO TRANSACTION, DB STAGE SHOULD BE 1 |
-| `OTS0618` | FAILED | IN STAGE TWO TRANSACTION, PROVIDED AMOUNT SHOULD BE EQUAL TO DB AMOUNT |
-| `OTS0619` | FAILED | SUBCHANNEL & CARD TYPE MISMATCHED |
-| `OTS0620` | FAILED | CARD SCHEME MISMATCHED |
-| `OTS0621` | FAILED | AMOUNT SHOULD BE WITHIN A RANGE |
-| `OTS0622` | FAILED | ACCOUNT DETAILS MANDATORY FOR PENNYDROP |
-| `OTS0623` | FAILED | IN SEAMLESS TRANSACTION, WHEN MERCHANT IS ON SURCHARGE THEN SURCHARGE AMOUNT SHOULD |
-| `OTS0624` | FAILED | TRANSACTION RESPONSE IS ALREADY AVAILABLE FOR ATOM TXN ID |
-| `OTS0625` | FAILED | BANK TXN AMOUNT IS MISMATCHED WITH ATOM TXN AMOUNT |
-| `OTS0626` | FAILED | AMOUNT & TOTAL AMOUNT OF ALL PASSED PRODUCTS SHOULD BE EQUAL |
-| `OTS0627` | FAILED | INAPPROPRIATE WAY TO CONSUME OTS PAYMENT SERVICE |
-| `OTS0628` | FAILED | ATOM TXN ID SHOULD NOT BE EMPTY/NULL IN BANK RESPONSE |
-| `OTS0629` | FAILED | IN SEMI-SEAMLESS TRANSACTION, IF IT IS CARD TRANSACTION THEN SURCHARGE AMOUNT SHOULD NOT BE NULL/EMPTY/ZERO |
-| `OTS0630` | FAILED | CARD TYPE MISMATCHED |
-| `OTS0631` | FAILED | FAILED-INVALID CARD NUMBER |
-| `OTS0632` | FAILED | FAILED-CARD EXP MONTH/YEAR SHOULD BE IN PROPER FORMAT |
-| `OTS0633` | FAILED | FAILED-CARD IS EXPIRED |
-| `OTS0634` | FAILED | FAILED-INVALID CVV |
-| `OTS0635` | FAILED | FAILED-TRANSACTION MODE NOT FOUND IN URL PATTERN |
-| `OTS0636` | FAILED | FAILED-UNABLE TO DECRYPT CARD DETAILS |
-| `OTS0637` | FAILED | FAILED-UNABLE TO DECRYPT ENC DATA |
-| `OTS0638` | FAILED | ANY OF THE MANDATORY PARAMETER MUST BE MISSING FROM ENCDATA |
-| `OTS0639` | FAILED | FAILED-FUTURE DATE NOT ALLOWED |
-| `OTS0640` | FAILED | FAILED-DATE FORMAT MUST BE "+OTSUtil.ATOM_DATE_PATTERN |
-| `OTS0641` | FAILED | MERCHID OR ENCDATA MISSING |
+No other failure status code is part of this specification; do not hardcode a dictionary beyond
+this one observed entry.
 
 ---
 
-## 🔧 **公式仕様情報**
+## 🔑 **OAuth token errors**
 
-### **AUTH API Request Structure**
+| Condition | Required response shape |
+|---|---|
+| Request succeeds but no `access_token` in the body | `{ success: false, error: "Access token not found in response", response: <body> }` |
+| Request fails with an HTTP error response | `{ success: false, error: "HTTP Error <status>: <body>" }` |
+| Request fails with no HTTP response (network/timeout) | `{ success: false, error: <message> }` |
+
+A failed token request must short-circuit the flow before the order call, surfaced as:
 ```json
-{
-  "payInstrument": {
-    "headDetails": {
-      "version": "OTSv1.1",
-      "api": "AUTH", 
-      "platform": "FLASH"
-    },
-    "merchDetails": {
-      "merchId": "317157",
-      "userId": "",
-      "password": "Test@123",
-      "merchTxnId": "019MC6VE42",
-      "merchTxnDate": "2024-12-19 06:20:42"
-    },
-    "payDetails": {
-      "amount": "319",
-      "product": "NSE",
-      "custAccNo": "213232323",
-      "txnCurrency": "INR",
-      "clientCode": ""
-    },
-    "custDetails": {
-      "custFirstName": "Ravina Solse",
-      "custEmail": "hrd-mum789@ai.in",
-      "custMobile": "09754564348"
-    },
-    "payModeSpecificData": {
-      "subChannel": "DC"
-    },
-    "extras": {
-      "udf1": "One",
-      "udf2": "Two",
-      "udf3": "Three",
-      "udf4": "Four",
-      "udf5": "Five",
-      "udf6": "Six",
-      "udf7": "Seven",
-      "udf8": "Eight",
-      "udf9": "Nine",
-      "udf10": "Ten"
-    }
-  }
-}
+{ "error": "Failed to obtain access token: <detail above>" }
 ```
 
-### **JavaScript CDN Options**
-```javascript
-const options = {
-  "atomTokenId": "atomTokenId",
-  "merchId": "8952",
-  "custEmail": "testuser@ndps.in",
-  "custMobile": "8888888888",
-  "returnUrl": "http://your-response-url/response.php"
-};
-let atom = new AtomPaynetz(options, 'uat');
-```
+---
 
-### **Response Structure Example**
+## 🔐 **Encryption errors**
+
+| Message | Cause |
+|---|---|
+| `String to encrypt and Key are required.` | encryption called with missing plaintext or key |
+| `Invalid key length: expected 32 bytes, got N bytes` | key does not Base64-decode to exactly 32 bytes |
+| `Encrypted String to decrypt and Key are required.` | decryption called with missing data or key |
+| `Invalid encrypted data length` | decoded data shorter than IV + auth tag (28 bytes) |
+| `No ciphertext found in encrypted data` | decoded data contains only IV + tag, no ciphertext |
+| (GCM authentication failure) | ciphertext/tag/key mismatch — tampered data or wrong key |
+
+A failed encryption step during order creation must surface as:
 ```json
-{
-  "payInstrument": {
-    "merchDetails": {
-      "merchId": 317157,
-      "merchTxnId": "019MC6VE42",
-      "merchTxnDate": "2024-12-19T11:56:37"
-    },
-    "payDetails": {
-      "atomTxnId": 11000000615892,
-      "prodDetails": [{"prodName": "NSE", "prodAmount": 319.00}],
-      "amount": 319.00,
-      "surchargeAmount": 17.67,
-      "totalAmount": 336.67,
-      "custAccNo": "213232323",
-      "clientCode": "1234",
-      "txnCurrency": "INR",
-      "signature": "652d8df185e4073aa000f51ca2667f0e00458c4470061b1703e42981bb28887fb36145fb60b3cb3b3ab8f26d40c5a7b8019fac462101c436ee1c8e2e0731c339",
-      "txnInitDate": "2024-12-19 11:56:41",
-      "txnCompleteDate": "2024-12-19 11:57:21"
-    },
-    "payModeSpecificData": {
-      "subChannel": ["DC"],
-      "bankDetails": {
-        "otsBankId": 2,
-        "bankTxnId": "001100000061589211119",
-        "authId": "00000",
-        "otsBankName": "Hdfc Bank",
-        "cardType": "DC",
-        "cardMaskNumber": "XXXXXXXXXXXX4444",
-        "scheme": "VISA"
-      }
-    },
-    "extras": {
-      "udf1": "One",
-      "udf2": "Two",
-      "udf3": "Three",
-      "udf4": "Four",
-      "udf5": "Five"
-    },
-    "custDetails": {
-      "custFirstName": "Ravina Solse",
-      "custEmail": "hrdmum789@ai.in",
-      "custMobile": "09754564348",
-      "billingInfo": {}
-    },
-    "responseDetails": {
-      "statusCode": "OTS0000",
-      "message": "SUCCESS",
-      "description": "SUCCESS"
-    }
-  }
-}
+{ "error": "Encryption failed: <message above>" }
 ```
-
-### **subChannel Values**
-| Value | Description |
-|-------|-------------|
-| `NB` | Net Banking |
-| `CC` | Credit Card |
-| `DC` | Debit Card |
-| `MW` | Wallet |
-| `PP` | PhonePe |
-| `PW` | Paytm Wallet |
-| `EM` | EMI |
-| `NR` | Challan |
-| `BQ` | BharatQR |
-| `UP` | Unified Payment Interface (UPI) |
-
-### **CDN URLs**
-```javascript
-// UAT Environment
-https://pgtest.atomtech.in/staticdata/ots/js/atomcheckout.js
-
-// Production Environment  
-https://psa.atomtech.in/staticdata/ots/js/atomcheckout.js
-```
-
-### **Encryption Requirements**
-- AES-512 encryption algorithm for request/response encryption
-- HMACSHA-512 algorithm for signature generation
-- Date format: YYYY-MM-DD hh:mm:ss
 
 ---
 
-## 📊 **Parameter Requirements**
+## 🏦 **Order API errors**
 
-### **Mandatory Parameters (AUTH API)**
-- merchId, password, merchTxnId, merchTxnDate
-- amount, product, txnCurrency
-- custEmail, custMobile
-
-### **Conditional Parameters**
-- custAccNo: Mandatory for TPV transactions
-- subChannel: Optional (restricts payment methods when specified)
-
-### **Optional Parameters**
-- userId, clientCode
-- udf1 through udf10
-- prodDetails (for multiple products)
+| Condition | Required response shape |
+|---|---|
+| Gateway responds, but not with a recognized success | `{ "error": responseDetails?.message \|\| "Transaction failed", "errorCode": responseDetails?.txnStatusCode \|\| "UNKNOWN", "response": <full parsed response> }` |
+| HTTP error calling the Order API | `{ "error": "HTTP Error <status>", "response": <error body, if any> }` |
+| Network/timeout error calling the Order API (no HTTP response) | `{ "error": <message> }` |
 
 ---
 
-## 💡 **Common Error Patterns and Solutions**
+## 🔎 **Transaction Status API errors**
 
-### **Empty Response (Content-Length: 0)**
-```yaml
-Symptom: Empty response returned from Atom API
-Cause: Encryption processing or payload issue
-Check Points:
-  - Are you using the configured salt key?
-  - Is the IV fixed value correct?
-  - Is the payload format correct?
-```
+| Condition | Required response shape |
+|---|---|
+| Gateway responds, but not with a recognized success | `{ "error": responseDetails?.message \|\| "Transaction failed", "errorCode": responseDetails?.statusCode \|\| "UNKNOWN", "response": <full parsed response> }` (read `responseDetails` from the response's `payInstrument` array element) |
+| HTTP error calling the Status API | `{ "error": "HTTP Error <status>", "response": <error body, if any> }` |
+| Network/timeout error calling the Status API (no HTTP response) | `{ "error": <message> }` |
+
+---
+
+## 💸 **Refund Initiate API errors**
+
+| Condition | Required response shape |
+|---|---|
+| Gateway responds, but not with a recognized success | `{ "error": responseDetails?.message \|\| "Transaction failed", "errorCode": responseDetails?.statusCode \|\| "UNKNOWN", "response": <full parsed response> }` |
+| HTTP error calling the Refund API | `{ "error": "HTTP Error <status>", "response": <error body, if any> }` |
+| Network/timeout error calling the Refund API (no HTTP response) | `{ "error": <message> }` |
+
+---
+
+## 💰 **Refund Status API errors**
+
+| Condition | Required response shape |
+|---|---|
+| Gateway responds, but not with a recognized success (see `OTS0951` example above) | `{ "error": responseDetails?.message \|\| "Transaction failed", "errorCode": responseDetails?.statusCode \|\| "UNKNOWN", "response": <full parsed response> }` |
+| HTTP error calling the Refund API | `{ "error": "HTTP Error <status>", "response": <error body, if any> }` |
+| Network/timeout error calling the Refund API (no HTTP response) | `{ "error": <message> }` |
+
+---
+
+## 📥 **Return-callback errors**
+
+| Condition | Required response shape |
+|---|---|
+| No `encData` provided | `{ "error": "No encrypted data received" }` |
+| Decryption succeeds but the result is not valid JSON | `{ "error": "Failed to parse JSON response" }` |
+| Any other exception during decryption/parsing | `{ "error": "Exception during response processing: <message>" }` |
+
+---
+
+## 🌐 **HTTP-layer errors**
+
+| Scenario | Required behavior |
+|---|---|
+| Uncaught exception in the order-initiation endpoint | Respond with an error status and `{ "success": false, "error": "Internal server error: <message>" }` |
+| Callback processing failed | Route to the receipt page with `error=<processed error, or "Failed to process payment response" if none>` |
+| Uncaught exception while handling the return callback | Route to the receipt page with `error=Exception handling response: <message>` |
+
+No other error codes, HTTP status mappings, or validation rules are part of this specification.

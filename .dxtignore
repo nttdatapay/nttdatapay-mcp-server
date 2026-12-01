@@ -5,3 +5,22 @@
 package-lock.json
 *.log
 .DS_Store
+
+# Harness/project config — not needed by the packaged MCP server at runtime
+.claude/
+.worktreeinclude
+AGENTS.md
+CLAUDE.md
+config/
+
+# node-v2-kit is a reference implementation only; it is not part of this extension
+node-v2-kit/
+
+# Raw UAT test-capture workbook: contains live client secret, bearer tokens,
+# encrypted payloads, and customer PII — must never ship in a packaged extension
+API-v2-ots.xlsx
+
+# Never bundle a previously built package into itself
+*.dxt
+*.dxt.bak
+*.mcpb

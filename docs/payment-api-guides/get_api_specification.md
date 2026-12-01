@@ -1,455 +1,213 @@
-# Atom Payment Gateway API Specification
+# Transaction API Specification
 
-## **Endpoint List**
+> This is the specification for the four gateway operations currently defined for this
+> integration: Order creation, Transaction Status, Refund Initiate, and Refund Status. It is
+> implementation-agnostic — intended for building a new kit in any language/framework. All four
+> operations share the same OAuth access-token step and the same AES-256-GCM encryption scheme
+> (see `payment://docs/encryption`); they differ only in endpoint URL, `payInstrument` payload
+> shape, and response shape, as specified in each numbered section below. Do not add any
+> operation beyond these four.
 
-### **1. Get Atomtoken ID API**
+### **Observed endpoint values**
+
+The placeholders below are resolved to these hosts per environment (UAT observed in
+`API-v2-ots.xlsx`; production as supplied separately). A kit must keep these configurable per
+environment, not hardcoded:
+
+| Placeholder | Observed UAT URL | Production URL |
+|---|---|---|
+| `{OAUTH_URL}` | `https://paynetzuat.atomtech.in/ots/staging/oauth` | `https://payment.atomtech.in/otsv2/payment/oauth` |
+| `{ORDER_URL}` | `https://paynetzuat.atomtech.in/otsv2/payment/order` | `https://payment.atomtech.in/otsv2/payment/order` |
+| `{STATUS_URL}` | `https://paynetzuat.atomtech.in/otsv2/payment/status` | `https://payment.atomtech.in/otsv2/payment/status` |
+| `{REFUND_URL}` | `https://paynetzuat.atomtech.in/otsv2/payment/refund` | `https://payment.atomtech.in/otsv2/payment/refund` |
+
+## **0. Prerequisite: OAuth Access Token**
+
+The order call must be preceded by an OAuth2-style token request:
+
 ```yaml
-Purpose: Payment token ID acquisition
+Purpose: Obtain a bearer access token for the order call
 Method: POST
-UAT: https://paynetzuat.atomtech.in/ots/aipay/auth
-PROD: https://payment1.atomtech.in/ots/aipay/auth
+URL: {OAUTH_URL}?merchId={merchId}
+Headers:
+  Authorization: "Basic " + base64(merchId + ":" + clientSecret)
 ```
 
-### **2. Get Transaction Status API**
-```yaml
-Purpose: Transaction status confirmation
-Method: POST
-UAT: https://paynetzuat.atomtech.in/ots/v2/payment/status
-PROD: https://payment1.atomtech.in/ots/v2/payment/status
-```
-
-### **3. Callback API**
-```yaml
-Purpose: Payment completion notification reception
-Method: POST
-UAT: https://paynetzuat.atomtech.in/
-PROD: https://payment1.atomtech.in/
-```
-
-### **4. Product Sample Refund Request API**
-```yaml
-Purpose: Refund execution
-Method: POST
-UAT: https://caller.atomtech.in/ots/payment/refund
-PROD: https://payment.atomtech.in/ots/payment/refund
-```
-
-### **5. Get Refund Status API**
-```yaml
-Purpose: Refund status confirmation
-Method: POST
-UAT: https://caller.atomtech.in/ots/payment/status
-PROD: https://payment1.atomtech.in/ots/payment/status
-```
-
----
-
-## **Payload & Response Specifications**
-
-### **1. Get Atomtoken ID API**
-
-#### **Request Payload Example (Single Product)**
-```json
-{
-  "payInstrument": {
-    "headDetails": {
-      "api": "AUTH",
-      "version": "OTSv1.1",
-      "platform": "FLASH"
-    },
-    "merchDetails": {
-      "merchId": "317157",
-      "userId": "123",
-      "password": "Test@123",
-      "merchTxnId": "Test123450",
-      "merchTxnDate": "2023-07-13 20:46:00"
-    },
-    "payDetails": {
-      "amount": 1,
-      "product": "NSE",
-      "custAccNo": "213232323",
-      "txnCurrency": "INR"
-    },
-    "custDetails": {
-      "custEmail": "testuser@nttdata.com",
-      "custMobile": "9797979797"
-    },
-    "extras": {
-      "udf1": "-",
-      "udf2": "-",
-      "udf3": "-",
-      "udf4": "-",
-      "udf5": "-"
-    },
-    "payModeSpecificData": {
-      "subChannel": "NB"
-    }
-  }
+#### **Success Response**
+```typescript
+interface OAuthTokenResponse {
+  access_token: string;
+  token_type: string;   // default to "Bearer" if the gateway omits it
+  expires_in: number | null;
 }
 ```
 
-#### **Request Payload Example (Multiple Products)**
+A response is only treated as successful if it returns HTTP 200 **and** includes `access_token`.
+Otherwise, the failure must be surfaced as:
+- `{ success: false, error: "Access token not found in response", response: <body> }` if the
+  request succeeded but no token was present, or
+- `{ success: false, error: "HTTP Error <status>: <body>" }` (request-level error) or
+  `{ success: false, error: <message> }` (network/timeout error) otherwise.
+
+A missing or failed token must stop the flow before the order call is attempted.
+
+---
+
+## **1. Order/Transaction API**
+
+```yaml
+Purpose: Create a payment order and obtain an atomTokenId for checkout
+Method: POST
+URL: {ORDER_URL}
+Content-Type: application/x-www-form-urlencoded
+Headers:
+  Authorization: "Bearer <access_token>"
+Timeout: 30000 ms (reference value — adjust as needed, but set an explicit timeout)
+```
+
+### **Request Body**
+```
+encData={Encrypted payInstrument JSON}&merchId={merchId}
+```
+
+### **`payInstrument` payload shape**
 ```json
 {
   "payInstrument": {
     "headDetails": {
-      "api": "AUTH",
       "version": "OTSv1.1",
+      "api": "ORDER_API",
       "platform": "FLASH"
     },
     "merchDetails": {
-      "merchId": "317157",
-      "userId": "123",
-      "password": "Test@123",
-      "merchTxnId": "Test123450",
-      "merchTxnDate": "2023-07-13 20:46:00"
+      "merchId": "<merchant ID>",
+      "merchTxnId": "<unique transaction ID>",
+      "merchTxnDate": "YYYY-MM-DD HH:mm:ss"
     },
     "payDetails": {
-      "amount": 23.00,
+      "amount": 100.00,
+      "product": "<product identifier>",
+      "custAccNo": "<customer account number>",
+      "txnCurrency": "INR",
       "prodDetails": [
-        {
-          "prodName": "NSE",
-          "prodAmount": 11.00
-        },
-        {
-          "prodName": "BSE",
-          "prodAmount": 12.00
-        }
-      ],
-      "custAccNo": "213232323",
-      "txnCurrency": "INR"
+        { "prodName": "<product identifier>", "prodAmount": 100.00 }
+      ]
     },
     "custDetails": {
-      "custEmail": "testuser@nttdata.com",
-      "custMobile": "9797979797"
+      "custEmail": "<customer email>",
+      "custMobile": "<customer mobile number>"
     },
-    "extras": {
-      "udf1": "-",
-      "udf2": "-",
-      "udf3": "-",
-      "udf4": "-",
-      "udf5": "-"
-    },
-    "payModeSpecificData": {
-      "subChannel": "NB"
-    }
-  }
-}
-```
-
-**⚠️ Important:** When using `prodDetails` for multiple products:
-- The `product` field must be **omitted** (replaced by `prodDetails`)
-- The sum of all `prodAmount` values must equal the total `amount` to be paid
-- Use `prodDetails` when payment needs to be distributed across multiple products
-
-#### **TypeScript Type Definition (Single Product)**
-```typescript
-interface AuthPayloadSingleProduct {
-  payInstrument: {
-    headDetails: {
-      api: string;                    // API Name
-      platform: string;              // Platform Name
-      version: string;                // Version of the API
-    };
-    merchDetails: {
-      merchId: string;                // NDPS Merchant MID (max 10 chars)
-      password: string;               // Transaction Password (max 80 chars)
-      merchTxnId: string;             // Unique Transaction Reference (max 50 chars)
-      merchTxnDate: string;           // YYYY-MM-DD hh:mm:ss (max 19 chars)
-      userId?: string;                // Customer User ID (max 45 chars)
-    };
-    payDetails: {
-      amount: number;                 // Total Amount (max 10 digits prior to decimal)
-      product: string;                // Settlement account number (max 50 chars)
-      txnCurrency: string;            // Currency Type (max 5 chars)
-      custAccNo?: string;             // Customer account (max 45 chars, TPV only)
-    };
-    custDetails: {
-      custEmail: string;              // Email (max 100 chars, email format)
-      custMobile: string;             // Mobile (max 20 chars)
-    };
-    extras?: {
-      udf1?: string;                  // User Defined Parameter 1 (max 45 chars)
-      udf2?: string;                  // User Defined Parameter 2 (max 45 chars)
-      udf3?: string;                  // User Defined Parameter 3 (max 45 chars)
-      udf4?: string;                  // User Defined Parameter 4 (max 45 chars)
-      udf5?: string;                  // User Defined Parameter 5 (max 45 chars)
-    };
-    payModeSpecificData?: {
-      subChannel?: string;            // Payment mode (max 40 chars) - See SubChannel Values below
-    };
-  };
-}
-```
-
-#### **TypeScript Type Definition (Multiple Products)**
-```typescript
-interface AuthPayloadMultipleProducts {
-  payInstrument: {
-    headDetails: {
-      api: string;                    // API Name
-      platform: string;              // Platform Name
-      version: string;                // Version of the API
-    };
-    merchDetails: {
-      merchId: string;                // NDPS Merchant MID (max 10 chars)
-      password: string;               // Transaction Password (max 80 chars)
-      merchTxnId: string;             // Unique Transaction Reference (max 50 chars)
-      merchTxnDate: string;           // YYYY-MM-DD hh:mm:ss (max 19 chars)
-      userId?: string;                // Customer User ID (max 45 chars)
-    };
-    payDetails: {
-      amount: number;                 // Total Amount (max 10 digits prior to decimal)
-      prodDetails: Array<{            // Product details array - sum of prodAmount must equal amount
-        prodName: string;             // Product name (max 50 chars)
-        prodAmount: number;           // Product amount
-      }>;
-      txnCurrency: string;            // Currency Type (max 5 chars)
-      custAccNo?: string;             // Customer account (max 45 chars, TPV only)
-    };
-    custDetails: {
-      custEmail: string;              // Email (max 100 chars, email format)
-      custMobile: string;             // Mobile (max 20 chars)
-    };
-    extras?: {
-      udf1?: string;                  // User Defined Parameter 1 (max 45 chars)
-      udf2?: string;                  // User Defined Parameter 2 (max 45 chars)
-      udf3?: string;                  // User Defined Parameter 3 (max 45 chars)
-      udf4?: string;                  // User Defined Parameter 4 (max 45 chars)
-      udf5?: string;                  // User Defined Parameter 5 (max 45 chars)
-    };
-    payModeSpecificData?: {
-      subChannel?: string;            // Payment mode (max 40 chars) - See SubChannel Values below
-    };
-  };
-}
-```
-
-#### **Union Type for Both Scenarios**
-```typescript
-type AuthPayload = AuthPayloadSingleProduct | AuthPayloadMultipleProducts;
-```
-
-#### **SubChannel Parameter Values**
-
-The `subChannel` parameter in `payModeSpecificData` controls which payment options are displayed to customers. **Only the following values are accepted:**
-
-| Value | Payment Option | Description |
-|-------|---------------|-------------|
-| `NB` | Net Banking | Shows only Net Banking as payment option |
-| `CC` | Credit Card | Shows only Credit Card as payment option |
-| `DC` | Debit Card | Shows only Debit Card as payment option |
-| `MW` | Wallet | Shows only Wallet as payment option |
-| `PP` | PhonePe | Shows only PhonePe as payment option |
-| `PW` | Paytm Wallet | Shows only Paytm Wallet as payment option |
-| `EM` | EMI | Shows only EMI as payment option |
-| `NR` | Challan | Shows only Challan as payment option |
-| `BQ` | BharatQR | Shows only BharatQR as payment option |
-| `UP` | UPI | Shows only Unified Payment Interface (UPI) as payment option |
-
-**⚠️ Important:** Any value other than the ones listed above will result in a validation error. The API will reject the request if an invalid `subChannel` value is provided.
-
-#### **Success Response (200)**
-```typescript
-interface AuthSuccessResponse {
-  atomTokenId: number;              // Example: 15000000033303
-  responseDetails: {
-    txnMessage: string;             // "SUCCESS"
-    txnStatusCode: string;          // "OTS0000"
-    txnDescription: string;         // "ATOM TOKEN ID HAS BEEN GENERATED SUCCESSFULLY"
-  };
-}
-```
-
-#### **Error Response**
-```typescript
-interface AuthErrorResponse {
-  encData: string | null;
-  txnMessage: string;
-  txnStatusCode: string;
-  txnDescription: string;
-}
-```
-
-#### **Possible Status Codes and Messages**
-| S.No. | txnStatusCode | txnMessage | txnDescription |
-|-------|---------------|------------|----------------|
-| 1 | OTS0000 | SUCCESS | ATOM TOKEN ID HAS BEEN GENERATED |
-| 2 | OTS0451 | FAILED | INVALID MERCHANT INFORMATION |
-| 3 | OTS0600 | FAILED | AUTH SERVICE FAILED |
-| 4 | OTS0600 | FAILED | VALIDATION FAILED |
-| 5 | OTS0600 | FAILED | TOKEN GENERATION FAILED |
-
----
-
-### **2. Get Transaction Status API**
-
-#### **Request Payload**
-```json
-{
-  "payInstrument": {
-    "payDetails": {
-      "amount": 1,
-      "signature": "ccfe5e82ecd513a866ef95bb4f462f7912cb8f4ca785a9fd9fb02e64f2a9e4cbe67788512f5a0bbadd81206b84d80a54a62c300eb8f8164182abe54fab71e1cd",
-      "txnCurrency": "INR"
-    },
-    "merchDetails": {
-      "merchId": 317157,
-      "merchTxnId": "63d12a8782587dda",
-      "merchTxnDate": "2024-01-16"
-    }
+    "extras": { "udf1": "", "udf2": "", "udf3": "", "udf4": "", "udf5": "" }
   }
 }
 ```
 
 #### **TypeScript Type Definition**
 ```typescript
-interface TransactionStatusPayload {
+interface OrderApiPayload {
   payInstrument: {
-    payDetails: {
-      amount: number;                 // Total Amount (max 12,2 characters)
-      signature: string;              // NDPS signature (max 256 chars)
-      txnCurrency: string;            // Currency Type (max 5 chars)
+    headDetails: {
+      version: "OTSv1.1";
+      api: "ORDER_API";
+      platform: "FLASH";
     };
     merchDetails: {
-      merchId: number;                // NDPS Merchant ID (max 10 chars)
-      merchTxnId: string;             // Merchant Transaction ID (max 50 chars)
-      merchTxnDate: string;           // Date in yyyy-MM-dd format (max 10 chars)
+      merchId: string;
+      merchTxnId: string;       // must be unique per request
+      merchTxnDate: string;     // formatted "YYYY-MM-DD HH:mm:ss"
     };
-  };
-}
-```
-
-#### **Success Response**
-```typescript
-interface TransactionStatusResponse {
-  payInstrument: {
     payDetails: {
       amount: number;
       product: string;
-      atomTxnId: number;              // Important: Used for refund
-      prodDetails: Array<{
-        prodName: string;
-        prodAmount: number;
-      }>;
-      totalAmount: number;
-      surchargeAmount: number;
+      custAccNo: string;        // sent unconditionally
+      txnCurrency: "INR";       // fixed value
+      prodDetails: [{ prodName: string; prodAmount: number }]; // exactly one entry, mirrors product/amount
     };
-    merchDetails: {
-      merchId: number;
-      clientCode: string;
-      merchTxnId: string;
-      merchTxnDate: string;
+    custDetails: {
+      custEmail: string;
+      custMobile: string;
     };
-    responseDetails: {
-      message: string;
-      statusCode: string;             // OTS0000 = Success
-      description: string;
-    };
-    settlementDetails: {
-      reconStatus: string;            // RS, RNS, NRNS, PNRNS, PNRS
-    };
-    payModeSpecificData: {
-      subChannel: string;
-      bankDetails: {
-        bankTxnId: string;
-        otsBankName: string;
-      };
+    extras: {
+      udf1: string; udf2: string; udf3: string; udf4: string; udf5: string; // user-defined, empty by default
     };
   };
 }
 ```
 
----
+### **Response handling**
 
-### **3. Callback API**
+The response may arrive in either of two shapes; an implementation must handle both:
+1. A string containing `"encData="` → parse as a URL-encoded query string, decrypt the `encData`
+   value with the response encryption key, then parse the decrypted text as JSON (if parsing
+   fails, surface the raw decrypted text rather than discarding it).
+2. An already-JSON object → use it directly.
 
-#### **Response Structure**
+#### **Success condition**
+`orderId` or `atomTokenId` is present in the parsed response, **or**
+`responseDetails?.txnStatusCode === 'OTS0000'`.
+
 ```typescript
-interface CallbackResponse {
-  payInstrument: {
-    payDetails: {
-      amount: number;
-      atomTxnId: number;              // Important: Used for refund
-      custAccNo: string;
-      clientCode: string;
-      prodDetails: Array<{
-        prodName: string;
-        prodAmount: number;
-      }>;
-      totalAmount: number;
-      txnInitDate: string;
-      surchargeAmount: number;
-      txnCompleteDate: string;
-      signature: string;              // Important: Verification required
-    };
-    merchDetails: {
-      merchId: number;
-      merchTxnId: string;
-      merchTxnDate: string;
-    };
-    responseDetails: {
-      message: string;
-      statusCode: string;             // OTS0000 = Success
-      description: string;
-    };
-    payModeSpecificData: {
-      subChannel: string;
-      bankDetails: {
-        bankTxnId: string;
-        otsBankId: string;
-        otsBankName: string;
-      };
-      cardDetails: {
-        cardScheme: string;
-        cardMaskNumber: string;
-      };
-    };
-  };
+interface OrderSuccessResult {
+  success: true;
+  atomTokenId: string | number;
+  merchTxnId: string;
+  amount: number;
+  merchId: string;
+  custEmail: string;
+  custMobile: string;
+  returnUrl: string;
 }
 ```
 
-#### **Status Transition Table**
-| Initial Status | Final Status | Timeframe | Description |
-|----------------|--------------|-----------|-------------|
-| Initiated | Success | Real time | When transaction succeeds |
-| Pending | Success | T day | NDPS side pending, bank side success |
-| Success | Success | T+1 | Hold after T+1 day adjustment |
-| Failed | Failed | T+1 | Failure after T+1 day adjustment |
-| Initiated | Failed | T day | Transaction failure on T day |
-| Success | Auto reversal | T+2 | Automatic cancellation after T+2 |
-| Challan Generated | Pending | T day | Challan generated, unpaid |
-| Challan Paid | Success | T day | Challan generated, paid |
+#### **Failure condition**
+```typescript
+interface OrderFailureResult {
+  error: string;      // responseDetails?.message, or "Transaction failed" if absent
+  errorCode: string;  // responseDetails?.txnStatusCode, or "UNKNOWN" if absent
+  response: unknown;  // the full parsed response, for debugging
+}
+```
+
+#### **Request-level error (no usable response)**
+```typescript
+interface OrderRequestError {
+  error: string;        // "HTTP Error <status>" if a response was received, else the raw error message
+  response?: unknown;   // the error response body, if present
+}
+```
 
 ---
 
-### **4. Product Sample Refund Request API**
+## **2. Transaction Status API**
 
-#### **Request Payload**
+```yaml
+Purpose: Look up the current status of a previously created transaction
+Method: POST
+URL: {STATUS_URL}
+Content-Type: application/x-www-form-urlencoded
+Headers:
+  Authorization: "Bearer <access_token>"
+Timeout: 30000 ms (reference value — adjust as needed, but set an explicit timeout)
+```
+
+### **Request Body**
+```
+encData={Encrypted payInstrument JSON}&merchId={merchId}
+```
+
+### **`payInstrument` payload shape**
 ```json
 {
   "payInstrument": {
-    "headDetails": {
-      "api": "REFUNDINIT",
-      "source": "OTS"
-    },
+    "headDetails": { "api": "TXNVERIFICATION", "source": "OTSV2" },
     "merchDetails": {
-      "merchId": 317157,
-      "password": "Test@123",
-      "merchTxnId": "6545e02c9d835"
+      "merchId": "<merchant ID>",
+      "merchTxnId": "<merchant transaction ID being queried>",
+      "merchTxnDate": "YYYY-MM-DD"
     },
     "payDetails": {
-      "atomTxnId": 11000000460337,
-      "signature": "a4df464724d1154cf2d33baf9b08cb6740637040e46d29034de472445b0df68af31de3c7089c0355bf0b5c887d568cd87b43a7b875ded9de8c9c946d4e57d40d",
-      "prodDetails": [
-        {
-          "prodName": "NSE",
-          "prodRefundId": "refund1",
-          "prodRefundAmount": 5
-        }
-      ],
-      "txnCurrency": "INR",
-      "totalRefundAmount": 5
+      "amount": 100.00,
+      "txnCurrency": "INR"
     }
   }
 }
@@ -457,80 +215,89 @@ interface CallbackResponse {
 
 #### **TypeScript Type Definition**
 ```typescript
-interface RefundPayload {
+interface StatusApiPayload {
   payInstrument: {
-    headDetails: {
-      api: string;                    // "REFUNDINIT" for Refund API (max 20 chars)
-      source?: string;                // Source identifier
-    };
+    headDetails: { api: "TXNVERIFICATION"; source: "OTSV2" }; // no version/platform keys here
     merchDetails: {
-      merchId: number;                // NDPS Merchant ID (max 15 chars)
-      password: string;               // Merchant password (max 45 chars)
-      merchTxnId: string;             // Merchant Transaction ID (max 50 chars)
+      merchId: string;
+      merchTxnId: string;
+      merchTxnDate: string;    // date only, "YYYY-MM-DD" (no time component)
     };
     payDetails: {
-      atomTxnId: number;              // NDPS Transaction ID (max 14 chars)
-      signature: string;              // Signature (max 256 chars)
-      prodDetails: Array<{
-        prodName: string;
-        prodRefundId: string;
-        prodRefundAmount: number;
-      }>;
-      txnCurrency: string;            // Currency code (max 5 chars)
-      totalRefundAmount: number;      // Total refund amount (max 12,2 chars)
+      amount: number;
+      txnCurrency: "INR";
     };
   };
 }
 ```
 
-#### **Success Response**
+### **Response handling**
+
+Decrypted the same way as the Order API (parse `encData=` query string or use the JSON object
+directly — see `payment://docs/encryption`). **The response shape differs from the Order API:
+`payInstrument` is an array, not an object** — a kit must index into element `[0]` (or iterate)
+rather than treat it as a single record.
+
 ```typescript
-interface RefundResponse {
-  payInstrument: {
-    payDetails: {
-      atomTxnId: number;
-      prodDetails: Array<{
-        prodName: string;
-        refundTxnId: number;          // Important: Refund transaction ID
-        prodRefundId: string;
-        prodStatusCode: string;       // OTS0000 = Success
-        prodDescription: string;
-        prodRefundAmount: number;
-      }>;
-      txnCurrency: string;
-      totalRefundAmount: number;
-    };
-    responseDetails: {
-      message: string;
-      statusCode: string;             // OTS0000 = Success
-      description: string;
-    };
+interface StatusApiResponseItem {
+  settlementDetails: { reconStatus: string };
+  merchDetails: { merchId: string | number; merchTxnId: string; merchTxnDate: string };
+  payDetails: {
+    atomTxnId: number;
+    product: string;
+    amount: number;
+    surchargeAmount: number;
+    totalAmount: number;
   };
+  payModeSpecificData: {
+    subChannel: string;
+    bankDetails: { bankTxnId: string; otsBankName: string };
+  };
+  responseDetails: { statusCode: string; message: string; description: string };
 }
+
+type StatusApiResponse = StatusApiResponseItem[]; // payInstrument is an array
 ```
+
+#### **Success condition**
+`responseDetails.statusCode === 'OTS0000'` on the (first) array element — same literal as the
+Order API. On failure, use the same `{ error, errorCode, response }` shape described in section
+1, reading `responseDetails` from the array element rather than a top-level object.
 
 ---
 
-### **5. Get Refund Status API**
+## **3. Refund Initiate API**
 
-#### **Request Payload**
+```yaml
+Purpose: Initiate a refund (full or partial, per product line) against a completed transaction
+Method: POST
+URL: {REFUND_URL}
+Content-Type: application/x-www-form-urlencoded
+Headers:
+  Authorization: "Bearer <access_token>"
+Timeout: 30000 ms (reference value — adjust as needed, but set an explicit timeout)
+```
+
+### **Request Body**
+```
+encData={Encrypted payInstrument JSON}&merchId={merchId}
+```
+
+### **`payInstrument` payload shape**
 ```json
 {
   "payInstrument": {
-    "headDetails": {
-      "api": "REFUNDSTATUS",
-      "source": "OTS_ARS"
-    },
+    "headDetails": { "api": "REFUNDINIT", "source": "OTSV2" },
     "merchDetails": {
-      "merchId": 317157,
-      "password": "VGVzdEAxMjM="
+      "merchId": "<merchant ID>",
+      "merchTxnId": "<merchant transaction ID>"
     },
     "payDetails": {
-      "atomTxnId": 11000000460337,
+      "atomTxnId": "<gateway transaction ID from the order/status response>",
+      "txnCurrency": "INR",
+      "totalRefundAmount": 100.00,
       "prodDetails": [
-        {
-          "prodName": "NSE"
-        }
+        { "prodName": "<product identifier>", "prodRefundId": "<unique refund reference>", "prodRefundAmount": 100.00 }
       ]
     }
   }
@@ -539,141 +306,143 @@ interface RefundResponse {
 
 #### **TypeScript Type Definition**
 ```typescript
-interface RefundStatusPayload {
+interface RefundInitiateApiPayload {
   payInstrument: {
-    headDetails: {
-      api: string;                    // "REFUNDSTATUS" fixed (max 20 chars)
-      source: string;                 // "OTS_ARS" fixed
-    };
-    merchDetails: {
-      merchId: number;                // NDPS Merchant ID (max 15 chars)
-      password: string;               // Base64 encoded password (max 50 chars)
-    };
+    headDetails: { api: "REFUNDINIT"; source: "OTSV2" };
+    merchDetails: { merchId: string; merchTxnId: string }; // no merchTxnDate for this operation
     payDetails: {
-      atomTxnId: number;              // Merchant Transaction ID (max 50 chars)
-      prodDetails: Array<{
-        prodName: string;
-      }>;
+      atomTxnId: string | number;
+      txnCurrency: "INR";
+      totalRefundAmount: number;
+      prodDetails: [{ prodName: string; prodRefundId: string; prodRefundAmount: number }];
     };
   };
 }
 ```
 
-#### **Success Response**
+### **Response handling**
+Decrypted the same way as the Order API. `payInstrument` is an object (not an array).
+
 ```typescript
-interface RefundStatusResponse {
+interface RefundInitiateApiResponse {
   payInstrument: {
+    executionDetails: Record<string, unknown>;
     payDetails: {
-      atomTxnId: number;
-    };
-    responseDetails: {
-      message: string;
-      statusCode: string;             // OTS0000 = Success
-      description: string;
-    };
-    refundStatusDetails: Array<{
-      prodName: string;
-      refundStatus: Array<{
-        remarks: string;
-        refundAmt: number;
-        refundTxnId: number;
+      atomTxnId: string | number;
+      prodDetails: [{
+        prodName: string;
+        prodRefundAmount: number;
         prodRefundId: string;
-        refundInitiatedDate: string;
-      }>;
-    }>;
+        refundTxnId: number;
+        prodDescription: string;
+        prodStatusCode: string;   // per-product-line status, same code space as responseDetails.statusCode
+      }];
+      totalRefundAmount: number;
+      txnCurrency: "INR";
+    };
+    responseDetails: { statusCode: string; message: string; description: string };
   };
 }
 ```
 
----
-
-## **Signature Generation Rules**
-
-### **Transaction Status API Signature**
-```
-Signature string = merchID + merchTxnID + amount + txnCurrency
-```
-
-### **Refund API Signature**
-```
-Signature string = merchId + password + merchTxnId + total amount + txnCurrency + api
-```
-
-### **Callback Signature Verification**
-```
-Signature string = merchId + atomTxnId + merchTxnId + totalAmount.toFixed(2) + statusCode + subChannel[0] + bankTxnId
-```
+#### **Success condition**
+`responseDetails.statusCode === 'OTS0000'` — same literal as the Order API. On failure, use the
+same `{ error, errorCode, response }` shape described in section 1.
 
 ---
 
-## **Common Information**
+## **4. Refund Status API**
 
-### **ReconStatus Value Details**
-- **RS**: Reconciled Settled (Reconciled and settled)
-- **RNS**: Reconciled Not Settled (Reconciled but not settled)
-- **NRNS**: Not Reconciled Not Settled (Not reconciled and not settled)
-- **PNRNS**: Not Reconciled Not Settled (T0 settlement, not reconciled and not settled)
-- **PNRS**: Payment Not Reconciled Settled (Not reconciled but settled)
+```yaml
+Purpose: Look up the status of a previously initiated refund
+Method: POST
+URL: {REFUND_URL}   # same endpoint as Refund Initiate — the two are differentiated only by headDetails.api
+Content-Type: application/x-www-form-urlencoded
+Headers:
+  Authorization: "Bearer <access_token>"
+Timeout: 30000 ms (reference value — adjust as needed, but set an explicit timeout)
+```
 
-### **Encryption Key Example**
-| MerchId | reqHashKey | respHashKey | encReqKey | encResKey |
-|---------|------------|-------------|-----------|-----------|
-| 317157 | KEY123657234 | KEYRESP123657234 | A4476C2062FFA58980DC8F79EB6A799E | 75AEF0FA1B94B3C10D4F5B268F757F11 |
+### **Request Body**
+```
+encData={Encrypted payInstrument JSON}&merchId={merchId}
+```
 
-### **HTTP Status Codes**
-- **200**: Success
-- **400**: VALIDATION FAILED
-- **401**: AUTH SERVICE FAILED
-- **402**: TOKEN GENERATION FAILED
-- **403**: INVALID MERCHANT INFORMATION
+### **`payInstrument` payload shape**
+```json
+{
+  "payInstrument": {
+    "headDetails": { "api": "REFUNDSTATUS", "source": "OTSV2" },
+    "merchDetails": { "merchId": "<merchant ID>" },
+    "payDetails": {
+      "atomTxnId": "<gateway transaction ID>",
+      "prodDetails": [ { "prodName": "<product identifier>" } ]
+    }
+  }
+}
+```
+
+#### **TypeScript Type Definition**
+```typescript
+interface RefundStatusApiPayload {
+  payInstrument: {
+    headDetails: { api: "REFUNDSTATUS"; source: "OTSV2" };
+    merchDetails: { merchId: string };   // merchId only — no merchTxnId/merchTxnDate
+    payDetails: {
+      atomTxnId: string | number;
+      prodDetails: [{ prodName: string }]; // name only — no amount/refund-id fields on the request
+    };
+  };
+}
+```
+
+### **Response handling**
+Decrypted the same way as the Order API. `payInstrument` is an object (not an array).
+
+```typescript
+interface RefundStatusApiResponse {
+  payInstrument: {
+    refundStatusDetails: {
+      refundDetails: [{
+        prodName: string;
+        refundStatus: [{
+          refundTxnId: number;
+          refundAmt: number;
+          refundInitiatedDate: string;
+          remarks: string;
+          prodRefundId: string;
+        }];
+      }];
+    };
+    payDetails: { atomTxnId: string | number };
+    responseDetails: { statusCode: string; message: string; description: string };
+  };
+}
+```
+
+#### **Success condition**
+`responseDetails.statusCode === 'OTS0000'` — same literal as the Order API. On failure
+(including a malformed or misrouted request), use the same `{ error, errorCode, response }`
+shape described in section 1 — see `payment://docs/error-codes` for an observed example.
+
+---
+
+## **5. Gateway Return Callback**
+
+The gateway posts back to the merchant's configured return URL with `encData` in the request
+body once the customer completes (or abandons) payment. This is part of the same Transaction
+flow, not a separate API — see `payment://docs/flow` for the full handling sequence and the exact
+fields to extract from the decrypted payload.
 
 ---
 
 ## **Transmission Format**
 
-### **Common for All APIs**
 ```
 Content-Type: application/x-www-form-urlencoded
-Body: merchId={Merchant ID}&encData={Encrypted JSON}
+Body: encData={Encrypted JSON}&merchId={Merchant ID}
 ```
 
-### **Encryption Process**
-1. Stringify JSON payload
-2. Encrypt with AES-256-CBC + PBKDF2
-3. Output in uppercase hexadecimal
-4. URL encode and send
-
-### **Decryption Process**
-1. Extract encData parameter
-2. Convert from hexadecimal to binary
-3. Decrypt with AES-256-CBC + PBKDF2
-4. Parse JSON
-
----
-
-## **Response Format**
-
-### **⚠️ Actual Result: Atom API Implementation Bug**
-```
-Content-Type: application/json (Incorrect header)
-Actual Body: merchId={Merchant ID}&encData={Encrypted JSON} (URL encoded format)
-```
-
-#### **Response Processing Steps**
-1. **⚠️ Ignore Content-Type header**
-2. **Always parse as URL-encoded response using parse_qs()**
-3. **Extract `encData` parameter**
-4. **Convert from hexadecimal to binary**
-5. **Decrypt with AES-256-CBC + PBKDF2**
-6. **Decryption result is JSON format data**
-
-### **⚠️ Important Implementation Notes**
-- **Response Content-Type is `application/json` but this is incorrect**
-- **Actual response**: URL-encoded format (`merchId=317157&encData=...`)
-- **Correct implementation**: Always process as URL-encoded format regardless of Content-Type header
-- **encData parameter**: Always exists in normal responses
-- **Decryption result**: Always JSON format object
-- **Error cases**: Error response when encData does not exist
-- **UAT environment**: In UAT environment, the following parameters must be set to "NSE" to avoid VALIDATION errors:
-  - Get Atomtoken ID API -> product: "NSE"
-  - Refund Request API -> prodName: "NSE"
+### **Encryption**
+See `payment://docs/encryption` for the required algorithm (AES-256-GCM with a random IV, Base64
+encoded) — do not substitute a different cipher, key derivation step, or encoding.
