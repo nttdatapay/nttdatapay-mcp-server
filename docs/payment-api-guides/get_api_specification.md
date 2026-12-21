@@ -16,7 +16,7 @@ environment, not hardcoded:
 
 | Placeholder | Observed UAT URL | Production URL |
 |---|---|---|
-| `{OAUTH_URL}` | `https://paynetzuat.atomtech.in/ots/staging/oauth` | `https://payment.atomtech.in/otsv2/payment/oauth` |
+| `{OAUTH_URL}` | `https://paynetzuat.atomtech.in/otsv2/staging/oauth` | `https://payment.atomtech.in/otsv2/payment/oauth` |
 | `{ORDER_URL}` | `https://paynetzuat.atomtech.in/otsv2/payment/order` | `https://payment.atomtech.in/otsv2/payment/order` |
 | `{STATUS_URL}` | `https://paynetzuat.atomtech.in/otsv2/payment/status` | `https://payment.atomtech.in/otsv2/payment/status` |
 | `{REFUND_URL}` | `https://paynetzuat.atomtech.in/otsv2/payment/refund` | `https://payment.atomtech.in/otsv2/payment/refund` |
